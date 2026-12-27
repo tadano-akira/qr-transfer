@@ -1,0 +1,182 @@
+// 送信画面のQRを仮想カメラ映像(Y4M)にして、受信画面で復元する。
+// 準備: npm install --no-save playwright / Google Chromeのインストール
+// 実行: node tests/e2e.mjs
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium, firefox } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const root = fileURLToPath(new URL('..', import.meta.url));
+const work = mkdtempSync(join(tmpdir(), 'qr-transfer-'));
+const shots = process.env.SCREENSHOT_DIR;
+if (shots) mkdirSync(shots, { recursive: true });
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const server = createServer((req, res) => {
+  try {
+    const path = normalize(new URL(req.url, 'http://x').pathname).replace(/[\\/]$/, '/index.html');
+    const body = readFileSync(join(root, path));
+    res.writeHead(200, { 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream' }).end(body);
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const origin = `http://localhost:${server.address().port}`;
+
+const source = Array.from({ length: 1000 }, (_, i) => `${i}\tconst 値${i} = "転送テスト👍";`).join('\n');
+
+function watch(page, problems) {
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+  page.on('request', (r) => {
+    if (!/^(http:\/\/localhost:|file:|blob:|data:)/.test(r.url())) problems.push(`external: ${r.url()}`);
+  });
+}
+
+async function transferTest() {
+  const problems = [];
+  const senderBrowser = await chromium.launch({ channel: 'chrome' });
+  const page = await senderBrowser.newPage({ viewport: { width: 1280, height: 800 } });
+  watch(page, problems);
+  await page.goto(`${origin}/sender/`);
+  await page.context().setOffline(true);
+  await page.fill('#text', source);
+  await page.click('#start');
+  await page.waitForSelector('#qr:not([hidden])');
+
+  // 再生制御
+  await page.waitForFunction(() => document.querySelector('#position').textContent.startsWith('2 '));
+  await page.click('#pause');
+  const paused = await page.textContent('#position');
+  await page.waitForTimeout(1300);
+  assert.equal(await page.textContent('#position'), paused);
+  await page.click('#resume');
+  await page.waitForFunction((p) => document.querySelector('#position').textContent !== p, paused);
+  await page.click('#rewind');
+  assert.match(await page.textContent('#position'), /^1 /);
+  await page.click('#pause');
+  if (shots) await page.screenshot({ path: join(shots, 'sender.png') });
+
+  const total = Number((await page.textContent('#total')).replace(/,/g, ''));
+  const video = join(work, 'qr.y4m');
+  const fd = openSync(video, 'w');
+  writeSync(fd, 'YUV4MPEG2 W1280 H720 F3:1 Ip A1:1 C420jpeg\n');
+  const chroma = Buffer.alloc(1280 * 720 / 2, 128);
+  for (let i = 0; i < total; i++) {
+    const luma = await page.evaluate(() => {
+      const canvas = new OffscreenCanvas(1280, 720);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#555';
+      ctx.fillRect(0, 0, 1280, 720);
+      // カメラ撮影に近づけるため、縮小・傾き・ぼけ・コントラスト低下を加える。
+      ctx.translate(640, 360);
+      ctx.rotate(0.03);
+      ctx.filter = 'blur(0.6px) contrast(0.8)';
+      ctx.drawImage(document.querySelector('#qr'), -325, -325, 650, 650);
+      const { data } = ctx.getImageData(0, 0, 1280, 720);
+      let out = '';
+      for (let p = 0; p < data.length; p += 4) out += String.fromCharCode(data[p]);
+      return btoa(out);
+    });
+    writeSync(fd, 'FRAME\n');
+    writeSync(fd, Buffer.from(luma, 'base64'));
+    writeSync(fd, chroma);
+    await page.click('#next');
+  }
+  closeSync(fd);
+  await senderBrowser.close();
+
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${video}`],
+  });
+  const context = await browser.newContext({ viewport: { width: 1200, height: 1000 }, acceptDownloads: true });
+  await context.grantPermissions(['camera', 'clipboard-read', 'clipboard-write'], { origin });
+  const rx = await context.newPage();
+  watch(rx, problems);
+  await rx.goto(`${origin}/receiver/`);
+  await context.setOffline(true);
+  const startedAt = Date.now();
+  await rx.click('#start');
+  await rx.waitForFunction(() => parseInt(document.querySelector('#count').textContent, 10) >= 5, null, { timeout: 20000 });
+  if (shots) await rx.screenshot({ path: join(shots, 'receiving.png') });
+
+  // 途中でカメラを止めても受信データが残り、再開できる
+  await rx.click('#stop');
+  const kept = parseInt(await rx.textContent('#count'), 10);
+  assert.ok(kept >= 5);
+  await rx.click('#start');
+  await rx.waitForFunction(() => ['完了', 'エラー'].includes(document.querySelector('#state').textContent), null, { timeout: 100000 });
+  const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+  assert.equal(await rx.textContent('#state'), '完了', await rx.textContent('#message'));
+  assert.equal(await rx.evaluate(() => document.querySelector('#text').textContent), source);
+  if (shots) await rx.screenshot({ path: join(shots, 'complete.png'), fullPage: true });
+
+  await rx.click('#copy');
+  await rx.waitForFunction(() => document.querySelector('#result-message').textContent === 'コピーしました');
+  assert.equal((await rx.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n'), source);
+  const [download] = await Promise.all([rx.waitForEvent('download'), rx.click('#save')]);
+  assert.equal(readFileSync(await download.path(), 'utf8'), source);
+  await rx.click('#reset');
+  assert.equal(await rx.textContent('#count'), '- / -');
+  assert.equal(await rx.isVisible('#result'), false);
+  await browser.close();
+  assert.deepEqual(problems, []);
+  return `${source.length}文字 / ${Buffer.byteLength(source)}バイト / ${total}チャンクを${seconds}秒で復元`;
+}
+
+async function deniedTest() {
+  const browser = await chromium.launch({ channel: 'chrome', args: ['--use-fake-device-for-media-stream', '--deny-permission-prompts'] });
+  const page = await browser.newPage();
+  await page.goto(`${origin}/receiver/`);
+  await page.click('#start');
+  await page.waitForFunction(() => document.querySelector('#state').textContent === 'エラー');
+  const message = await page.textContent('#message');
+  await browser.close();
+  assert.match(message, /許可されていません/);
+  return message;
+}
+
+async function fileUrlTest(type, options) {
+  const problems = [];
+  const browser = await type.launch(options);
+  const page = await browser.newPage();
+  watch(page, problems);
+  await page.goto(pathToFileURL(join(root, 'sender/index.html')).href);
+  await page.fill('#text', 'file://で動作');
+  await page.click('#start');
+  await page.waitForSelector('#qr:not([hidden])');
+  // 高密度のQRでも、最短の表示間隔(300ms)より十分速く生成できること
+  await page.fill('#text', 'a'.repeat(3000));
+  await page.fill('#chunk-size', '1500');
+  await page.click('#start');
+  await page.waitForFunction(() => document.querySelector('#total').textContent === '2');
+  await page.click('#pause');
+  const ms = await page.evaluate(() => {
+    const t = performance.now();
+    for (let i = 0; i < 10; i++) document.querySelector('#next').click();
+    return (performance.now() - t) / 10;
+  });
+  await browser.close();
+  assert.deepEqual(problems, []);
+  assert.ok(ms < 300, `QR生成に${ms}ms`);
+  return `最大チャンクのQR生成 ${ms.toFixed(0)}ms`;
+}
+
+const results = await Promise.allSettled([
+  transferTest(),
+  deniedTest(),
+  fileUrlTest(chromium, { channel: 'chrome' }),
+  fileUrlTest(firefox, {}),
+]);
+const names = ['転送・再生制御・コピー・保存(Chrome)', 'カメラ権限拒否(Chrome)', '送信画面のfile://起動(Chrome)', '送信画面のfile://起動(Firefox)'];
+results.forEach((r, i) => console.log(r.status === 'fulfilled' ? `OK  ${names[i]}: ${r.value}` : `NG  ${names[i]}: ${r.reason.stack}`));
+server.close();
+rmSync(work, { recursive: true, force: true });
+process.exitCode = results.every((r) => r.status === 'fulfilled') ? 0 : 1;

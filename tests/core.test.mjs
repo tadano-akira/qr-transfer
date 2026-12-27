@@ -1,0 +1,125 @@
+// 実行方法: node --test tests/core.test.mjs (追加パッケージ不要)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+for (const path of [
+  'sender/js/lib/qrcode-generator.js',
+  'sender/js/packet.js',
+  'sender/js/encoder.js',
+  'receiver/js/decoder.js',
+]) vm.runInThisContext(read(path), { filename: path });
+vm.runInThisContext(`var self = globalThis;${read('receiver/js/lib/jsQR.js')}`);
+
+const { QRPacket, QREncoder, QRDecoder, jsQR } = globalThis;
+const { TransferReceiver, formatRanges } = QRDecoder;
+
+async function roundTrip(text, chunk = 500, order = (p) => p) {
+  const transfer = await QREncoder.createTransfer(text, chunk);
+  const receiver = new TransferReceiver();
+  for (const packet of order([...transfer.packets])) receiver.accept(packet);
+  return { transfer, receiver, result: await receiver.restore() };
+}
+
+function scan(packet, ecc = 'M', cell = 4) {
+  const qr = QREncoder.createQr(packet, ecc);
+  const count = qr.getModuleCount();
+  const size = (count + 8) * cell;
+  const rgba = new Uint8ClampedArray(size * size * 4).fill(255);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const row = Math.floor(y / cell) - 4;
+    const col = Math.floor(x / cell) - 4;
+    if (row >= 0 && col >= 0 && row < count && col < count && qr.isDark(row, col)) {
+      rgba.fill(0, (y * size + x) * 4, (y * size + x) * 4 + 3);
+    }
+  }
+  return jsQR(rgba, size, size, { inversionAttempts: 'dontInvert' })?.data;
+}
+
+test('送受信のpacket.jsが同一内容である', () => {
+  assert.equal(read('sender/js/packet.js'), read('receiver/js/packet.js'));
+});
+
+test('T-01/T-02/T-04 ASCII・日本語・絵文字・改行・タブ・BOMを復元する', async () => {
+  for (const text of ['a', 'Hello', '日本語👩‍💻𠮷', 'a\tb\r\nc\n\n', '\uFEFFbom']) {
+    assert.equal((await roundTrip(text, 50)).result.text, text);
+  }
+});
+
+test('T-03 数万文字を復元する', async () => {
+  const text = 'これはテストです。\tconst x = 1;\n'.repeat(1800);
+  assert.ok(text.length > 40000);
+  assert.equal((await roundTrip(text)).result.text, text);
+});
+
+test('T-05/T-06 重複を排除し、逆順でも復元する', async () => {
+  const text = 'あいうえお'.repeat(200);
+  const { transfer, receiver, result } = await roundTrip(text, 100, (p) => [...p, ...p].reverse());
+  assert.equal(result.text, text);
+  assert.equal(receiver.received, transfer.total);
+  assert.equal(receiver.accept(transfer.packets[0]).status, 'duplicate');
+});
+
+test('T-07 欠落番号を示し、そろうまで復元しない', async () => {
+  const { packets } = await QREncoder.createTransfer('x'.repeat(500), 50);
+  const receiver = new TransferReceiver();
+  packets.forEach((p, i) => { if (![2, 5, 6].includes(i)) receiver.accept(p); });
+  assert.deepEqual(receiver.missing(), [3, 6, 7]);
+  assert.equal(formatRanges(receiver.missing()), '3, 6-7');
+  assert.equal(receiver.isComplete, false);
+  await assert.rejects(receiver.restore());
+});
+
+test('T-08 異なる転送IDを拒否する', async () => {
+  const a = await QREncoder.createTransfer('a'.repeat(100), 50);
+  const b = await QREncoder.createTransfer('b'.repeat(100), 50);
+  const receiver = new TransferReceiver();
+  receiver.accept(a.packets[0]);
+  assert.equal(receiver.accept(b.packets[1]).status, 'other-transfer');
+  assert.equal(receiver.received, 1);
+});
+
+test('T-09 破損をSHA-256で検出し、同番号の異なるデータを矛盾とする', async () => {
+  const { packets } = await QREncoder.createTransfer('a'.repeat(100), 50);
+  const broken = JSON.stringify({ ...JSON.parse(packets[1]), data: btoa('b'.repeat(50)) });
+  const receiver = new TransferReceiver();
+  receiver.accept(packets[0]);
+  receiver.accept(broken);
+  assert.equal(receiver.accept(packets[1]).status, 'conflict');
+  await assert.rejects(receiver.restore(), /SHA-256/);
+});
+
+test('不正なパケットを拒否する', async () => {
+  const base = JSON.parse((await QREncoder.createTransfer('abc', 50)).packets[0]);
+  const bad = [
+    'https://example.com', 'null', '[]', '1',
+    ...[
+      { v: 2 }, { id: '' }, { id: '<b>' }, { seq: 0 }, { seq: 2 }, { seq: 1.5 }, { total: '1' },
+      { total: QRPacket.LIMITS.maxChunks + 1 }, { encoding: 'hex' }, { compression: 'gzip' },
+      { sha256: 'x' }, { data: '' }, { data: '***' }, { data: 'A'.repeat(4000) },
+    ].map((change) => JSON.stringify({ ...base, ...change })),
+  ];
+  for (const text of bad) {
+    assert.equal(new TransferReceiver().accept(text).status, 'invalid', text.slice(0, 80));
+  }
+});
+
+test('送信側が不正な入力と設定を拒否する', async () => {
+  for (const [text, chunk] of [['', 500], ['a', 0], ['a', 1501], ['a', NaN], ['\uD800', 500]]) {
+    await assert.rejects(QREncoder.createTransfer(text, chunk));
+  }
+  await assert.rejects(QREncoder.createTransfer('a'.repeat(QRPacket.LIMITS.maxTransferBytes + 1), 1500));
+});
+
+test('生成したQRをjsQRで読み取れる', async () => {
+  const { packets } = await QREncoder.createTransfer('日本語とASCII '.repeat(100), 500);
+  for (const packet of packets) assert.equal(scan(packet), packet);
+});
+
+test('QR容量を超える設定をエラーにする', async () => {
+  const transfer = await QREncoder.createTransfer('a'.repeat(1500), 1500);
+  assert.throws(() => QREncoder.assertFits(transfer, 'H'), /容量/);
+  QREncoder.assertFits(transfer, 'M');
+});

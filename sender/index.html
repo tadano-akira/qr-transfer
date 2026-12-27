@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QR Transfer - 送信</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main>
+    <section class="panel" aria-label="送信設定">
+      <h1>QR Transfer <small>送信</small></h1>
+      <label for="text">送信するテキスト</label>
+      <textarea id="text" spellcheck="false" autocomplete="off"></textarea>
+      <p class="muted"><span id="chars">0</span> 文字 / <span id="bytes">0</span> バイト(UTF-8)</p>
+
+      <div class="fields">
+        <label>チャンクサイズ(バイト)
+          <input id="chunk-size" type="number" min="50" max="1500" step="50" value="500" autocomplete="off">
+        </label>
+        <label>誤り訂正レベル
+          <select id="ecc" autocomplete="off">
+            <option value="L">L(約7%)</option>
+            <option value="M" selected>M(約15%)</option>
+            <option value="Q">Q(約25%)</option>
+            <option value="H">H(約30%)</option>
+          </select>
+        </label>
+      </div>
+      <label>表示間隔: <output id="interval-value">1,000 ms</output>
+        <input id="interval" type="range" min="300" max="2000" step="100" value="1000" autocomplete="off">
+      </label>
+
+      <div class="buttons">
+        <button id="start" class="primary" type="button">開始</button>
+        <button id="pause" type="button">一時停止</button>
+        <button id="resume" type="button">再開</button>
+        <button id="rewind" type="button">最初から</button>
+        <button id="prev" type="button">前へ</button>
+        <button id="next" type="button">次へ</button>
+      </div>
+      <p id="message" role="status"></p>
+
+      <dl>
+        <dt>転送ID</dt><dd id="transfer-id">-</dd>
+        <dt>チャンク数</dt><dd id="total">-</dd>
+        <dt>総サイズ</dt><dd id="size">-</dd>
+      </dl>
+    </section>
+
+    <section class="view" aria-label="QRコード表示">
+      <div id="stage">
+        <p id="placeholder" class="muted">「開始」を押すとQRコードを表示します</p>
+        <canvas id="qr" hidden></canvas>
+      </div>
+      <div class="status">
+        <strong id="position">- / -</strong>
+        <progress id="progress" max="100" value="0"></progress>
+        <span id="percent">0%</span>
+      </div>
+    </section>
+  </main>
+  <script src="js/lib/qrcode-generator.js"></script>
+  <script src="js/packet.js"></script>
+  <script src="js/encoder.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
