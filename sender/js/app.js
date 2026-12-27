@@ -1,11 +1,13 @@
 (function () {
   'use strict';
 
-  const { createTransfer, createQr, assertFits } = globalThis.QREncoder;
+  const { checkSize, createTransfer, createQr, assertFits } = globalThis.QREncoder;
   const QUIET_ZONE = 4; // QR規格が求める余白(モジュール数)
   const $ = (id) => document.getElementById(id);
 
   const ui = {
+    modeText: $('mode-text'), modeFile: $('mode-file'),
+    textInput: $('text-input'), fileInput: $('file-input'), file: $('file'),
     text: $('text'), chars: $('chars'), bytes: $('bytes'),
     chunkSize: $('chunk-size'), ecc: $('ecc'),
     interval: $('interval'), intervalValue: $('interval-value'),
@@ -13,7 +15,7 @@
     prev: $('prev'), next: $('next'),
     stage: $('stage'), canvas: $('qr'), placeholder: $('placeholder'),
     position: $('position'), progress: $('progress'), percent: $('percent'),
-    transferId: $('transfer-id'), total: $('total'), size: $('size'),
+    transferId: $('transfer-id'), total: $('total'), size: $('size'), duration: $('duration'),
     message: $('message'),
   };
 
@@ -45,6 +47,28 @@
     for (const _ of ui.text.value) chars++;
     ui.chars.textContent = chars.toLocaleString();
     ui.bytes.textContent = new TextEncoder().encode(ui.text.value).length.toLocaleString();
+  }
+
+  function updateDuration() {
+    if (!transfer) return;
+    const seconds = Math.ceil((transfer.total * Number(ui.interval.value)) / 1000);
+    ui.duration.textContent = seconds < 60
+      ? `約${seconds}秒`
+      : `約${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+  }
+
+  async function readSource() {
+    if (!ui.modeFile.checked) return ui.text.value;
+    const [file] = ui.file.files;
+    if (!file) throw new Error('送信するファイルを選択してください');
+    checkSize(file.size); // 巨大なファイルを読み込む前に拒否する
+    let buffer;
+    try {
+      buffer = await file.arrayBuffer();
+    } catch {
+      throw new Error('ファイルを読み込めません。選択し直してください');
+    }
+    return { name: file.name, bytes: new Uint8Array(buffer) };
   }
 
   function drawQr(qr) {
@@ -116,7 +140,8 @@
       updateButtons();
       try {
         const nextEcc = ui.ecc.value;
-        const next = await createTransfer(ui.text.value, Number(ui.chunkSize.value));
+        const chunkSize = Number(ui.chunkSize.value);
+        const next = await createTransfer(await readSource(), chunkSize);
         assertFits(next, nextEcc);
         transfer = next;
         ecc = nextEcc;
@@ -131,6 +156,7 @@
       ui.transferId.textContent = transfer.id;
       ui.total.textContent = transfer.total.toLocaleString();
       ui.size.textContent = `${transfer.byteLength.toLocaleString()} バイト`;
+      updateDuration();
     }
     index = 0;
     render();
@@ -144,10 +170,19 @@
   }
 
   ui.text.addEventListener('input', () => { updateCounts(); markDirty(); });
+  for (const mode of [ui.modeText, ui.modeFile]) {
+    mode.addEventListener('change', () => {
+      ui.textInput.hidden = ui.modeFile.checked;
+      ui.fileInput.hidden = !ui.modeFile.checked;
+      markDirty();
+    });
+  }
+  ui.file.addEventListener('change', markDirty);
   ui.chunkSize.addEventListener('input', markDirty);
   ui.ecc.addEventListener('change', markDirty);
   ui.interval.addEventListener('input', () => {
     ui.intervalValue.textContent = `${Number(ui.interval.value).toLocaleString()} ms`;
+    updateDuration();
     if (timer !== null) play();
   });
   ui.start.addEventListener('click', start);

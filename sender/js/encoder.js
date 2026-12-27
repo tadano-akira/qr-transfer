@@ -1,4 +1,4 @@
-/* テキストの分割・パケット化とQRコード生成。DOMに依存しない。 */
+/* テキスト・ファイルの分割・パケット化とQRコード生成。DOMに依存しない。 */
 (function (root) {
   'use strict';
 
@@ -9,7 +9,24 @@
     return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   }
 
-  async function createTransfer(text, chunkBytes) {
+  function encodeText(text) {
+    // 不正なサロゲートはTextEncoderがU+FFFDに置換するため、黙って内容が変わるのを防ぐ。
+    if (/\p{Surrogate}/u.test(text)) {
+      throw new Error('UTF-8に変換できない文字(不正なサロゲート)が含まれています');
+    }
+    if (text === '') throw new Error('送信するテキストを入力してください');
+    return new TextEncoder().encode(text);
+  }
+
+  function checkSize(byteLength) {
+    if (byteLength === 0) throw new Error('空のファイルは送信できません');
+    if (byteLength > LIMITS.maxTransferBytes) {
+      throw new Error(`データが上限(${LIMITS.maxTransferBytes / 1024 / 1024}MB)を超えています`);
+    }
+  }
+
+  /** sourceには文字列、または { name, bytes } 形式のファイルを渡す。 */
+  async function createTransfer(source, chunkBytes) {
     if (
       !Number.isInteger(chunkBytes) ||
       chunkBytes < LIMITS.minChunkBytes ||
@@ -19,14 +36,12 @@
         `チャンクサイズは${LIMITS.minChunkBytes}〜${LIMITS.maxChunkBytes}の整数で指定してください`,
       );
     }
-    // 不正なサロゲートはTextEncoderがU+FFFDに置換するため、黙って内容が変わるのを防ぐ。
-    if (/\p{Surrogate}/u.test(text)) {
-      throw new Error('UTF-8に変換できない文字(不正なサロゲート)が含まれています');
-    }
-    const bytes = new TextEncoder().encode(text);
-    if (bytes.length === 0) throw new Error('送信するテキストを入力してください');
-    if (bytes.length > LIMITS.maxTransferBytes) {
-      throw new Error(`データが上限(${LIMITS.maxTransferBytes / 1024 / 1024}MB)を超えています`);
+    const isFile = typeof source !== 'string';
+    const name = isFile ? source.name : undefined;
+    const bytes = isFile ? source.bytes : encodeText(source);
+    checkSize(bytes.length);
+    if (isFile && new TextEncoder().encode(name).length > LIMITS.maxNameBytes) {
+      throw new Error('ファイル名が長すぎます。短い名前に変更してください');
     }
     const total = Math.ceil(bytes.length / chunkBytes);
     if (total > LIMITS.maxChunks) {
@@ -43,6 +58,7 @@
         seq: i + 1,
         total,
         sha256,
+        name,
         bytes: bytes.subarray(i * chunkBytes, (i + 1) * chunkBytes),
       }),
     );
@@ -69,5 +85,5 @@
     createQr(longest, errorCorrection);
   }
 
-  root.QREncoder = { createTransfer, createQr, assertFits };
+  root.QREncoder = { checkSize, createTransfer, createQr, assertFits };
 })(globalThis);

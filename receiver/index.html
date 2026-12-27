@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>QR Transfer - 受信</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/style.css?v=0.1.2">
+  <link rel="stylesheet" href="css/style.css?v=0.2.0">
 </head>
 <body>
   <main>
@@ -47,6 +47,7 @@
         </div>
         <dl>
           <dt>転送ID</dt><dd id="transfer-id">-</dd>
+          <dt>内容</dt><dd id="content">-</dd>
           <dt>受信数</dt><dd id="count">- / -</dd>
           <dt>未受信数</dt><dd id="missing-count">-</dd>
           <dt>欠落一覧</dt><dd id="missing">-</dd>
@@ -62,11 +63,13 @@
         <span id="result-message" role="status"></span>
       </div>
       <pre id="text" tabindex="0"></pre>
+      <p id="file-info" hidden><strong id="file-name"></strong> (<span id="file-size"></span> バイト)<br>
+        <span class="muted">送信者は確認できません。信頼できる相手のファイルだけを開いてください。</span></p>
       <p class="muted">SHA-256: <span id="sha256"></span></p>
     </section>
   </main>
-  <script src="js/packet.js?v=0.1.2"></script>
-  <script src="js/decoder.js?v=0.1.2"></script>
-  <script src="js/app.js?v=0.1.2"></script>
+  <script src="js/packet.js?v=0.2.0"></script>
+  <script src="js/decoder.js?v=0.2.0"></script>
+  <script src="js/app.js?v=0.2.0"></script>
 </body>
 </html>

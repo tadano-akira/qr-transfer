@@ -1,7 +1,10 @@
 (function () {
   'use strict';
 
-  const { TransferReceiver, formatRanges } = globalThis.QRDecoder;
+  const { TransferReceiver, formatRanges, safeFileName } = globalThis.QRDecoder;
+  // jsQRは映像の大きさや角度によってQRのサイズを誤認し、同じ構図では失敗し続ける。
+  // フレームごとに解析サイズを変えて、固定したカメラでも読み取れるようにする。
+  const SCAN_SCALES = [1, 0.9, 0.8];
   const $ = (id) => document.getElementById(id);
 
   const ui = {
@@ -9,9 +12,10 @@
     start: $('start'), stop: $('stop'), reset: $('reset'),
     video: $('video'), viewer: document.querySelector('.viewer'), mirror: $('mirror'),
     state: $('state'), message: $('message'),
-    transferId: $('transfer-id'), count: $('count'), missingCount: $('missing-count'),
+    transferId: $('transfer-id'), content: $('content'), count: $('count'), missingCount: $('missing-count'),
     progress: $('progress'), percent: $('percent'), missing: $('missing'),
     result: $('result'), text: $('text'), sha256: $('sha256'),
+    fileInfo: $('file-info'), fileName: $('file-name'), fileSize: $('file-size'),
     copy: $('copy'), save: $('save'), resultMessage: $('result-message'),
   };
 
@@ -19,10 +23,11 @@
   const frameContext = frame.getContext('2d', { willReadFrequently: true });
 
   // 読み込み後にネットワークを切断しても使えるよう、最初に1度だけ起動する。
-  const scanner = new Worker('js/scanner.js?v=0.1.2');
+  const scanner = new Worker('js/scanner.js?v=0.2.0');
   let scannerReady = false;
   let scanId = 0;
   let onScanned = null;
+  let scaleIndex = 0;
 
   let receiver = new TransferReceiver();
   let restored = null;
@@ -50,11 +55,12 @@
   }
 
   function updateProgress() {
-    const { id, total, received } = receiver;
+    const { id, kind, name, total, received } = receiver;
     const missing = receiver.missing();
     // 切り捨てにして、未受信が残っている間は100%と表示しない。
     const percent = total ? Math.floor((received / total) * 100) : 0;
     ui.transferId.textContent = id ?? '-';
+    ui.content.textContent = kind === 'file' ? safeFileName(name) : kind === 'text' ? 'テキスト' : '-';
     ui.count.textContent = total ? `${received} / ${total}` : '- / -';
     ui.missingCount.textContent = total ? String(missing.length) : '-';
     ui.progress.value = percent;
@@ -77,7 +83,17 @@
       const result = await target.restore();
       if (target !== receiver) return; // 復元中にリセットされた
       restored = result;
-      ui.text.textContent = result.text;
+      const isFile = result.kind === 'file';
+      ui.text.hidden = isFile;
+      ui.copy.hidden = isFile;
+      ui.fileInfo.hidden = !isFile;
+      ui.save.textContent = isFile ? 'ファイルを保存' : 'TXT保存';
+      if (isFile) {
+        ui.fileName.textContent = result.name;
+        ui.fileSize.textContent = result.bytes.length.toLocaleString();
+      } else {
+        ui.text.textContent = result.text;
+      }
       ui.sha256.textContent = result.sha256;
       ui.resultMessage.textContent = '';
       ui.result.hidden = false;
@@ -127,13 +143,16 @@
   }
 
   async function scanFrame(session) {
-    const { videoWidth: width, videoHeight: height } = ui.video;
-    if (ui.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !width) return;
+    const { videoWidth, videoHeight } = ui.video;
+    if (ui.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !videoWidth) return;
+    const scale = SCAN_SCALES[scaleIndex++ % SCAN_SCALES.length];
+    const width = Math.round(videoWidth * scale);
+    const height = Math.round(videoHeight * scale);
     if (frame.width !== width || frame.height !== height) {
       frame.width = width;
       frame.height = height;
     }
-    frameContext.drawImage(ui.video, 0, 0);
+    frameContext.drawImage(ui.video, 0, 0, width, height);
     const image = frameContext.getImageData(0, 0, width, height);
     const target = receiver;
     const text = await decode(image);
@@ -246,13 +265,15 @@
   }
 
   function save() {
-    const url = URL.createObjectURL(new Blob([restored.bytes], { type: 'text/plain;charset=utf-8' }));
+    const isFile = restored.kind === 'file';
+    const type = isFile ? 'application/octet-stream' : 'text/plain;charset=utf-8';
+    const url = URL.createObjectURL(new Blob([restored.bytes], { type }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `qr-transfer-${receiver.id}.txt`;
+    link.download = isFile ? restored.name : `qr-transfer-${receiver.id}.txt`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    ui.resultMessage.textContent = `${link.download} を保存しました`;
+    ui.resultMessage.textContent = `${link.download} の保存を開始しました`;
   }
 
   scanner.addEventListener('message', ({ data }) => {

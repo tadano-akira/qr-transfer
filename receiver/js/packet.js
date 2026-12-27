@@ -1,17 +1,20 @@
 /*
- * パケット形式(v1)の生成・検証。DOMに依存しない。
+ * パケット形式の生成・検証。DOMに依存しない。
+ * v1: テキスト / v2: ファイル(kindとnameを追加)
  * sender/js/packet.js と receiver/js/packet.js は同一内容に保つこと。
  * 端末ごとに片方のディレクトリだけを配置できるよう、意図的に複製している。
  */
 (function (root) {
   'use strict';
 
-  const VERSION = 1;
+  const TEXT_VERSION = 1;
+  const FILE_VERSION = 2;
   const LIMITS = Object.freeze({
     minChunkBytes: 50,
     maxChunkBytes: 1500,
     maxChunks: 10000,
     maxTransferBytes: 5 * 1024 * 1024,
+    maxNameBytes: 255,
   });
 
   class PacketError extends Error {}
@@ -37,17 +40,35 @@
     return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  function serialize({ id, seq, total, sha256, bytes }) {
+  /** nameを指定するとファイル(v2)、省略するとテキスト(v1)のパケットになる。 */
+  function serialize({ id, seq, total, sha256, name, bytes }) {
+    const isFile = name !== undefined;
     return JSON.stringify({
-      v: VERSION,
+      v: isFile ? FILE_VERSION : TEXT_VERSION,
       id,
       seq,
       total,
+      // QRの内容をASCIIに限定するため、ファイル名もBase64にする。
+      ...(isFile ? { kind: 'file', name: bytesToBase64(new TextEncoder().encode(name)) } : {}),
       encoding: 'base64',
       compression: 'none',
       sha256,
       data: bytesToBase64(bytes),
     });
+  }
+
+  function parseName(encoded) {
+    if (typeof encoded !== 'string' || encoded.length > Math.ceil(LIMITS.maxNameBytes / 3) * 4) {
+      throw new PacketError('ファイル名が不正、または長すぎます');
+    }
+    const bytes = base64ToBytes(encoded);
+    try {
+      const name = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      if (name) return name;
+    } catch {
+      // 下のエラーにまとめる
+    }
+    throw new PacketError('ファイル名が不正です');
   }
 
   /** QRの文字列を検証してパケットに変換する。不正な場合はPacketErrorを投げる。 */
@@ -61,7 +82,10 @@
     if (p === null || typeof p !== 'object' || Array.isArray(p) || !('v' in p)) {
       throw new PacketError('QR Transferのパケットではありません');
     }
-    if (p.v !== VERSION) throw new PacketError('未対応のパケットバージョンです');
+    if (p.v !== TEXT_VERSION && p.v !== FILE_VERSION) {
+      throw new PacketError('未対応のパケットバージョンです。受信ページを最新版にしてください');
+    }
+    if (p.v === FILE_VERSION && p.kind !== 'file') throw new PacketError('未対応のデータ種別です');
     if (typeof p.id !== 'string' || !/^[0-9A-Za-z_-]{1,32}$/.test(p.id)) {
       throw new PacketError('転送IDが不正です');
     }
@@ -84,6 +108,8 @@
       throw new PacketError('チャンクのデータ長が不正です');
     }
     return {
+      kind: p.v === FILE_VERSION ? 'file' : 'text',
+      name: p.v === FILE_VERSION ? parseName(p.name) : null,
       id: p.id,
       seq: p.seq,
       total: p.total,
@@ -93,5 +119,5 @@
     };
   }
 
-  root.QRPacket = { VERSION, LIMITS, PacketError, sha256Hex, serialize, parse };
+  root.QRPacket = { LIMITS, PacketError, sha256Hex, serialize, parse };
 })(globalThis);

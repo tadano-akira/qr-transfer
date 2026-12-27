@@ -6,15 +6,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>QR Transfer - 送信</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/style.css?v=0.1.2">
+  <link rel="stylesheet" href="css/style.css?v=0.2.0">
 </head>
 <body>
   <main>
     <section class="panel" aria-label="送信設定">
       <h1>QR Transfer <small>送信</small></h1>
+      <fieldset class="modes">
+        <legend>送信する内容</legend>
+        <label><input id="mode-text" type="radio" name="mode" value="text" checked autocomplete="off"> テキスト</label>
+        <label><input id="mode-file" type="radio" name="mode" value="file" autocomplete="off"> ファイル</label>
+      </fieldset>
+      <div id="text-input">
       <label for="text">送信するテキスト</label>
       <textarea id="text" spellcheck="false" autocomplete="off"></textarea>
       <p class="muted"><span id="chars">0</span> 文字 / <span id="bytes">0</span> バイト(UTF-8)</p>
+      </div>
+      <div id="file-input" hidden>
+        <label>送信するファイル(1つ、5MBまで)
+          <input id="file" type="file" autocomplete="off">
+        </label>
+        <p class="muted">複数のファイルはZIPにまとめてください。大きいほど時間がかかるため、数百KBまでを推奨します。</p>
+      </div>
 
       <div class="fields">
         <label>チャンクサイズ(バイト)
@@ -47,6 +60,7 @@
         <dt>転送ID</dt><dd id="transfer-id">-</dd>
         <dt>チャンク数</dt><dd id="total">-</dd>
         <dt>総サイズ</dt><dd id="size">-</dd>
+        <dt>1周の時間</dt><dd id="duration">-</dd>
       </dl>
     </section>
 
@@ -62,9 +76,9 @@
       </div>
     </section>
   </main>
-  <script src="js/lib/qrcode-generator.js?v=0.1.2"></script>
-  <script src="js/packet.js?v=0.1.2"></script>
-  <script src="js/encoder.js?v=0.1.2"></script>
-  <script src="js/app.js?v=0.1.2"></script>
+  <script src="js/lib/qrcode-generator.js?v=0.2.0"></script>
+  <script src="js/packet.js?v=0.2.0"></script>
+  <script src="js/encoder.js?v=0.2.0"></script>
+  <script src="js/app.js?v=0.2.0"></script>
 </body>
 </html>

@@ -2,6 +2,7 @@
 // 準備: npm install --no-save playwright / Google Chromeのインストール
 // 実行: node tests/e2e.mjs
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
@@ -39,32 +40,9 @@ function watch(page, problems) {
   });
 }
 
-async function transferTest() {
-  const problems = [];
-  const senderBrowser = await chromium.launch({ channel: 'chrome' });
-  const page = await senderBrowser.newPage({ viewport: { width: 1280, height: 800 } });
-  watch(page, problems);
-  await page.goto(`${origin}/sender/`);
-  await page.context().setOffline(true);
-  await page.fill('#text', source);
-  await page.click('#start');
-  await page.waitForSelector('#qr:not([hidden])');
-
-  // 再生制御
-  await page.waitForFunction(() => document.querySelector('#position').textContent.startsWith('2 '));
-  await page.click('#pause');
-  const paused = await page.textContent('#position');
-  await page.waitForTimeout(1300);
-  assert.equal(await page.textContent('#position'), paused);
-  await page.click('#resume');
-  await page.waitForFunction((p) => document.querySelector('#position').textContent !== p, paused);
-  await page.click('#rewind');
-  assert.match(await page.textContent('#position'), /^1 /);
-  await page.click('#pause');
-  if (shots) await page.screenshot({ path: join(shots, 'sender.png') });
-
-  const total = Number((await page.textContent('#total')).replace(/,/g, ''));
-  const video = join(work, 'qr.y4m');
+/** 送信画面のQRを1枚ずつ仮想カメラ映像に記録する。 */
+async function recordVideo(page, total, name) {
+  const video = join(work, `${name}.y4m`);
   const fd = openSync(video, 'w');
   writeSync(fd, 'YUV4MPEG2 W1280 H720 F3:1 Ip A1:1 C420jpeg\n');
   const chroma = Buffer.alloc(1280 * 720 / 2, 128);
@@ -91,8 +69,10 @@ async function transferTest() {
     await page.click('#next');
   }
   closeSync(fd);
-  await senderBrowser.close();
+  return video;
+}
 
+async function openReceiver(video, problems) {
   const browser = await chromium.launch({
     channel: 'chrome',
     args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${video}`],
@@ -104,6 +84,38 @@ async function transferTest() {
   await rx.goto(`${origin}/receiver/`);
   await rx.waitForSelector('#start:enabled');
   await context.setOffline(true);
+  return { browser, context, rx };
+}
+
+async function transferTest() {
+  const problems = [];
+  const senderBrowser = await chromium.launch({ channel: 'chrome' });
+  const page = await senderBrowser.newPage({ viewport: { width: 1280, height: 800 } });
+  watch(page, problems);
+  await page.goto(`${origin}/sender/`);
+  await page.context().setOffline(true);
+  await page.fill('#text', source);
+  await page.click('#start');
+  await page.waitForSelector('#qr:not([hidden])');
+
+  // 再生制御
+  await page.waitForFunction(() => document.querySelector('#position').textContent.startsWith('2 '));
+  await page.click('#pause');
+  const paused = await page.textContent('#position');
+  await page.waitForTimeout(1300);
+  assert.equal(await page.textContent('#position'), paused);
+  await page.click('#resume');
+  await page.waitForFunction((p) => document.querySelector('#position').textContent !== p, paused);
+  await page.click('#rewind');
+  assert.match(await page.textContent('#position'), /^1 /);
+  await page.click('#pause');
+  if (shots) await page.screenshot({ path: join(shots, 'sender.png') });
+
+  const total = Number((await page.textContent('#total')).replace(/,/g, ''));
+  const video = await recordVideo(page, total, 'text');
+  await senderBrowser.close();
+
+  const { browser, context, rx } = await openReceiver(video, problems);
   const startedAt = Date.now();
   await rx.click('#start');
   await rx.waitForFunction(() => parseInt(document.querySelector('#count').textContent, 10) >= 5, null, { timeout: 20000 });
@@ -137,6 +149,43 @@ async function transferTest() {
   await browser.close();
   assert.deepEqual(problems, []);
   return `${source.length}文字 / ${Buffer.byteLength(source)}バイト / ${total}チャンクを${seconds}秒で復元`;
+}
+
+async function fileTransferTest() {
+  const problems = [];
+  const buffer = randomBytes(6000);
+  const name = '資料 テスト.zip';
+  const senderBrowser = await chromium.launch({ channel: 'chrome' });
+  const page = await senderBrowser.newPage({ viewport: { width: 1280, height: 800 } });
+  watch(page, problems);
+  await page.goto(`${origin}/sender/`);
+  await page.check('#mode-file');
+  await page.click('#start');
+  await page.waitForFunction(() => document.querySelector('#message').textContent.includes('選択してください'));
+  await page.setInputFiles('#file', { name, mimeType: 'application/zip', buffer });
+  await page.click('#start');
+  await page.waitForSelector('#qr:not([hidden])');
+  await page.click('#pause');
+  await page.click('#rewind');
+  assert.equal(await page.textContent('#total'), '12');
+  assert.equal(await page.textContent('#duration'), '約12秒');
+  if (shots) await page.screenshot({ path: join(shots, 'sender-file.png') });
+  const video = await recordVideo(page, 12, 'file');
+  await senderBrowser.close();
+
+  const { browser, rx } = await openReceiver(video, problems);
+  await rx.click('#start');
+  await rx.waitForFunction(() => ['完了', 'エラー'].includes(document.querySelector('#state').textContent), null, { timeout: 40000 });
+  assert.equal(await rx.textContent('#state'), '完了', await rx.textContent('#message'));
+  assert.equal(await rx.textContent('#content'), name);
+  assert.equal(await rx.isVisible('#copy'), false);
+  if (shots) await rx.screenshot({ path: join(shots, 'complete-file.png'), fullPage: true });
+  const [download] = await Promise.all([rx.waitForEvent('download'), rx.click('#save')]);
+  assert.equal(download.suggestedFilename(), name);
+  assert.ok(readFileSync(await download.path()).equals(buffer));
+  await browser.close();
+  assert.deepEqual(problems, []);
+  return `${name} (${buffer.length}バイト)がバイト単位で一致`;
 }
 
 async function deniedTest() {
@@ -179,11 +228,12 @@ async function fileUrlTest(type, options) {
 
 const results = await Promise.allSettled([
   transferTest(),
+  fileTransferTest(),
   deniedTest(),
   fileUrlTest(chromium, { channel: 'chrome' }),
   fileUrlTest(firefox, {}),
 ]);
-const names = ['転送・再生制御・コピー・保存(Chrome)', 'カメラ権限拒否(Chrome)', '送信画面のfile://起動(Chrome)', '送信画面のfile://起動(Firefox)'];
+const names = ['転送・再生制御・コピー・保存(Chrome)', 'ファイル転送(Chrome)', 'カメラ権限拒否(Chrome)', '送信画面のfile://起動(Chrome)', '送信画面のfile://起動(Firefox)'];
 results.forEach((r, i) => console.log(r.status === 'fulfilled' ? `OK  ${names[i]}: ${r.value}` : `NG  ${names[i]}: ${r.reason.stack}`));
 server.close();
 process.exitCode = results.every((r) => r.status === 'fulfilled') ? 0 : 1;

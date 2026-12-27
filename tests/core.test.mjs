@@ -14,7 +14,7 @@ for (const path of [
 vm.runInThisContext(`var self = globalThis;${read('receiver/js/lib/jsQR.js')}`);
 
 const { QRPacket, QREncoder, QRDecoder, jsQR } = globalThis;
-const { TransferReceiver, formatRanges } = QRDecoder;
+const { TransferReceiver, formatRanges, safeFileName } = QRDecoder;
 
 async function roundTrip(text, chunk = 500, order = (p) => p) {
   const transfer = await QREncoder.createTransfer(text, chunk);
@@ -102,12 +102,46 @@ test('T-09 破損をSHA-256で検出し、同番号の異なるデータを矛�
   await assert.rejects(receiver.restore(), /SHA-256/);
 });
 
+test('T-13 バイナリファイルを元の名前とバイト列で復元する', async () => {
+  const bytes = Uint8Array.from({ length: 3000 }, (_, i) => (i * 7919) >> 3);
+  const { transfer, receiver, result } = await roundTrip({ name: '資料 テスト👍.zip', bytes }, 500);
+  assert.equal(receiver.kind, 'file');
+  assert.equal(result.name, '資料 テスト👍.zip');
+  assert.deepEqual(result.bytes, bytes);
+  assert.equal(JSON.parse(transfer.packets[0]).v, 2);
+  assert.match(transfer.packets[0], /^[\x20-\x7e]+$/);
+  assert.equal(scan(transfer.packets[0]), transfer.packets[0]);
+});
+
+test('テキストは従来のv1形式のまま送信する', async () => {
+  const packet = JSON.parse((await QREncoder.createTransfer('abc', 50)).packets[0]);
+  assert.deepEqual(Object.keys(packet), ['v', 'id', 'seq', 'total', 'encoding', 'compression', 'sha256', 'data']);
+  assert.equal(packet.v, 1);
+});
+
+test('ファイルの不正な入力・パケット・名前を処理する', async () => {
+  const bytes = new Uint8Array(100);
+  await assert.rejects(QREncoder.createTransfer({ name: 'a', bytes: new Uint8Array() }, 50), /空/);
+  await assert.rejects(QREncoder.createTransfer({ name: 'あ'.repeat(86), bytes }, 50), /長すぎ/);
+  const { packets } = await QREncoder.createTransfer({ name: 'a.zip', bytes }, 50);
+  const base = JSON.parse(packets[0]);
+  for (const change of [{ kind: 'x' }, { name: '' }, { name: undefined }, { name: '/w==' }, { name: 'A'.repeat(344) }]) {
+    assert.equal(new TransferReceiver().accept(JSON.stringify({ ...base, ...change })).status, 'invalid');
+  }
+  const receiver = new TransferReceiver();
+  receiver.accept(packets[0]);
+  assert.equal(receiver.accept(JSON.stringify({ ...JSON.parse(packets[1]), name: btoa('b.zip') })).status, 'conflict');
+  assert.equal(safeFileName('../../a\\b.txt'), '_.._a_b.txt');
+  assert.equal(safeFileName('photo\u202Egpj.exe'), 'photogpj.exe');
+  assert.equal(safeFileName('...'), 'received-file');
+});
+
 test('不正なパケットを拒否する', async () => {
   const base = JSON.parse((await QREncoder.createTransfer('abc', 50)).packets[0]);
   const bad = [
     'https://example.com', 'null', '[]', '1',
     ...[
-      { v: 2 }, { id: '' }, { id: '<b>' }, { seq: 0 }, { seq: 2 }, { seq: 1.5 }, { total: '1' },
+      { v: 2 }, { v: 3 }, { id: '' }, { id: '<b>' }, { seq: 0 }, { seq: 2 }, { seq: 1.5 }, { total: '1' },
       { total: QRPacket.LIMITS.maxChunks + 1 }, { encoding: 'hex' }, { compression: 'gzip' },
       { sha256: 'x' }, { data: '' }, { data: '***' }, { data: 'A'.repeat(4000) },
     ].map((change) => JSON.stringify({ ...base, ...change })),

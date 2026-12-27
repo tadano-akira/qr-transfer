@@ -8,12 +8,23 @@
     return a.length === b.length && a.every((value, i) => value === b[i]);
   }
 
+  /** 受信したファイル名から、パス区切り・制御文字・表示を偽装できる文字を取り除く。 */
+  function safeFileName(name) {
+    const cleaned = name
+      .replace(/[\p{Cc}\p{Cf}]/gu, '')
+      .replace(/[\\/:*?"<>|]/g, '_')
+      .replace(/^[.\s]+|[.\s]+$/g, '');
+    return cleaned || 'received-file';
+  }
+
   class TransferReceiver {
     #meta = null;
     #chunks = new Map();
     #byteLength = 0;
 
     get id() { return this.#meta ? this.#meta.id : null; }
+    get kind() { return this.#meta ? this.#meta.kind : null; }
+    get name() { return this.#meta ? this.#meta.name : null; }
     get total() { return this.#meta ? this.#meta.total : 0; }
     get received() { return this.#chunks.size; }
     get isComplete() { return this.#meta !== null && this.received === this.total; }
@@ -33,7 +44,7 @@
 
       if (this.#meta) {
         if (packet.id !== this.#meta.id) return { status: 'other-transfer', id: packet.id };
-        if (packet.total !== this.#meta.total || packet.sha256 !== this.#meta.sha256) {
+        if (['total', 'sha256', 'kind', 'name'].some((key) => packet[key] !== this.#meta[key])) {
           return { status: 'conflict', seq: packet.seq };
         }
       }
@@ -47,7 +58,13 @@
       }
 
       if (!this.#meta) {
-        this.#meta = { id: packet.id, total: packet.total, sha256: packet.sha256 };
+        this.#meta = {
+          id: packet.id,
+          total: packet.total,
+          sha256: packet.sha256,
+          kind: packet.kind,
+          name: packet.name,
+        };
       }
       this.#chunks.set(packet.seq, packet.bytes);
       this.#byteLength += packet.bytes.length;
@@ -62,7 +79,7 @@
       return result;
     }
 
-    /** 全チャンクを結合し、SHA-256を検証してから文字列に戻す。 */
+    /** 全チャンクを結合し、SHA-256を検証する。テキストの場合は文字列にも戻す。 */
     async restore() {
       if (!this.isComplete) throw new Error('未受信のチャンクがあります');
       const bytes = new Uint8Array(this.#byteLength);
@@ -75,9 +92,13 @@
       if ((await sha256Hex(bytes)) !== this.#meta.sha256) {
         throw new Error('SHA-256が一致しません。データが破損しています');
       }
+      const { kind, sha256 } = this.#meta;
+      if (kind === 'file') {
+        return { kind, bytes, sha256, name: safeFileName(this.#meta.name) };
+      }
       // ignoreBOM: trueは先頭のBOMを取り除かずに残す指定。
       const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-      return { text, bytes, sha256: this.#meta.sha256 };
+      return { kind, bytes, sha256, text };
     }
   }
 
@@ -92,5 +113,5 @@
     return ranges.map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`)).join(', ');
   }
 
-  root.QRDecoder = { TransferReceiver, formatRanges };
+  root.QRDecoder = { TransferReceiver, formatRanges, safeFileName };
 })(globalThis);
