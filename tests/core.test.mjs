@@ -42,6 +42,17 @@ test('送受信のpacket.jsが同一内容である', () => {
   assert.equal(read('sender/js/packet.js'), read('receiver/js/packet.js'));
 });
 
+test('参照ファイルの版番号がCHANGELOGの最新版と一致する', () => {
+  // GitHub Pages更新時に、キャッシュされた旧ファイルとの混在を防ぐ。
+  const version = read('CHANGELOG.md').match(/^## (\S+)/m)[1];
+  for (const side of ['sender', 'receiver']) {
+    const refs = [...read(`${side}/index.html`).matchAll(/(?:src|href)="((?:js|css)\/[^"]+)"/g)];
+    assert.ok(refs.length > 0);
+    for (const [, ref] of refs) assert.ok(ref.endsWith(`?v=${version}`), ref);
+  }
+  assert.ok(read('receiver/js/app.js').includes(`js/scanner.js?v=${version}`));
+});
+
 test('T-01/T-02/T-04 ASCII・日本語・絵文字・改行・タブ・BOMを復元する', async () => {
   for (const text of ['a', 'Hello', '日本語👩‍💻𠮷', 'a\tb\r\nc\n\n', '\uFEFFbom']) {
     assert.equal((await roundTrip(text, 50)).result.text, text);

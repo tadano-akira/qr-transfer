@@ -18,6 +18,12 @@
   const frame = document.createElement('canvas');
   const frameContext = frame.getContext('2d', { willReadFrequently: true });
 
+  // 読み込み後にネットワークを切断しても使えるよう、最初に1度だけ起動する。
+  const scanner = new Worker('js/scanner.js?v=0.1.2');
+  let scannerReady = false;
+  let scanId = 0;
+  let onScanned = null;
+
   let receiver = new TransferReceiver();
   let restored = null;
   let finished = false; // 全チャンク受信後。リセットまで新しいQRを受け付けない
@@ -58,7 +64,7 @@
 
   function updateButtons() {
     const active = stream !== null;
-    ui.start.disabled = active || finished;
+    ui.start.disabled = !scannerReady || active || finished;
     ui.stop.disabled = !active;
   }
 
@@ -112,7 +118,15 @@
     detectedTimer = setTimeout(() => ui.viewer.classList.remove('detected'), 400);
   }
 
-  function scanFrame() {
+  function decode(image) {
+    const id = ++scanId;
+    return new Promise((resolve) => {
+      onScanned = (result) => { if (result.id === id) resolve(result.text); };
+      scanner.postMessage({ id, image }, [image.data.buffer]);
+    });
+  }
+
+  async function scanFrame(session) {
     const { videoWidth: width, videoHeight: height } = ui.video;
     if (ui.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !width) return;
     if (frame.width !== width || frame.height !== height) {
@@ -121,17 +135,18 @@
     }
     frameContext.drawImage(ui.video, 0, 0);
     const image = frameContext.getImageData(0, 0, width, height);
-    const code = globalThis.jsQR(image.data, width, height, { inversionAttempts: 'dontInvert' });
-    if (code && code.data) {
-      flashDetected();
-      handleQr(code.data);
-    }
+    const target = receiver;
+    const text = await decode(image);
+    // 解析中に停止・リセットされた場合、古い映像の結果は使わない。
+    if (!text || session !== cameraSession || target !== receiver) return;
+    flashDetected();
+    handleQr(text);
   }
 
-  function scanLoop(session) {
+  async function scanLoop(session) {
     if (session !== cameraSession) return;
     const startedAt = performance.now();
-    scanFrame();
+    await scanFrame(session);
     if (session !== cameraSession) return; // 受信完了によりカメラが停止した
     const wait = Number(ui.scanInterval.value) - (performance.now() - startedAt);
     scanTimer = setTimeout(scanLoop, Math.max(10, wait), session);
@@ -240,6 +255,26 @@
     ui.resultMessage.textContent = `${link.download} を保存しました`;
   }
 
+  scanner.addEventListener('message', ({ data }) => {
+    if (data.ready) {
+      scannerReady = true;
+      setState('停止中');
+      updateButtons();
+    } else if (onScanned) {
+      onScanned(data);
+    }
+  });
+  scanner.addEventListener('error', () => {
+    scannerReady = false;
+    stopCamera();
+    setState('エラー', 'error');
+    showMessage('QR解析処理を利用できません。通信できる状態でページを再読み込みしてください', true);
+  });
+  // スマートフォンの縦向き映像も大きく表示できるよう、表示枠を映像の比率に合わせる。
+  ui.video.addEventListener('resize', () => {
+    const { videoWidth, videoHeight } = ui.video;
+    if (videoWidth) ui.viewer.style.aspectRatio = `${videoWidth} / ${videoHeight}`;
+  });
   ui.start.addEventListener('click', startCamera);
   ui.stop.addEventListener('click', stopCamera);
   ui.reset.addEventListener('click', reset);
@@ -248,7 +283,7 @@
   ui.copy.addEventListener('click', copy);
   ui.save.addEventListener('click', save);
 
-  setState('停止中');
+  setState('準備中');
   updateProgress();
   updateButtons();
 })();

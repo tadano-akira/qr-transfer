@@ -102,6 +102,7 @@ async function transferTest() {
   const rx = await context.newPage();
   watch(rx, problems);
   await rx.goto(`${origin}/receiver/`);
+  await rx.waitForSelector('#start:enabled');
   await context.setOffline(true);
   const startedAt = Date.now();
   await rx.click('#start');
@@ -185,5 +186,6 @@ const results = await Promise.allSettled([
 const names = ['転送・再生制御・コピー・保存(Chrome)', 'カメラ権限拒否(Chrome)', '送信画面のfile://起動(Chrome)', '送信画面のfile://起動(Firefox)'];
 results.forEach((r, i) => console.log(r.status === 'fulfilled' ? `OK  ${names[i]}: ${r.value}` : `NG  ${names[i]}: ${r.reason.stack}`));
 server.close();
-rmSync(work, { recursive: true, force: true });
 process.exitCode = results.every((r) => r.status === 'fulfilled') ? 0 : 1;
+rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+process.exit();
