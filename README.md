@@ -9,14 +9,23 @@
 
 ## 使い方
 
-このリポジトリをZIPでダウンロードし、送信側PCに`sender/`、受信側PCに`receiver/`を配置します。
+### GitHub Pagesで使う
 
-### 送信側
+- 送信: <https://tadano-akira.github.io/qr-transfer/sender/>
+- 受信: <https://tadano-akira.github.io/qr-transfer/receiver/>
+
+ページを開くときだけネットワーク接続が必要です。読み込み後は切断しても動作しますが、オフラインでの再読み込みはできません。
+
+### ダウンロードして使う
+
+オフラインの端末ではこちらを使います。このリポジトリをZIPでダウンロードし、送信側PCに`sender/`、受信側PCに`receiver/`を配置します。
+
+#### 送信側
 
 1. `sender/index.html`をブラウザで開きます。
 2. テキストを貼り付けて「開始」を押します。QRコードが順番に表示され、最後まで進むと先頭に戻ります。
 
-### 受信側
+#### 受信側
 
 ブラウザのカメラAPIを使うため、`localhost`で配信します。Pythonがある場合は次のコマンドで起動できます。
 
