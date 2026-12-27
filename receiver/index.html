@@ -15,9 +15,8 @@
       <section aria-label="カメラ">
         <div class="viewer">
           <video id="video" muted playsinline></video>
-          <div id="guide" hidden></div>
         </div>
-        <p class="muted">枠の中にQRコード全体を収めてください。映像はこの端末内だけで処理します。</p>
+        <p class="muted">QRコード全体が映っていれば、位置は中央でなくても読み取れます。読み取ると枠が緑に光ります。映像はこの端末内だけで処理します。</p>
         <div class="fields">
           <label>カメラ
             <select id="camera" autocomplete="off"><option value="">自動選択</option></select>
@@ -31,6 +30,7 @@
             </select>
           </label>
         </div>
+        <label class="check"><input id="mirror" type="checkbox" autocomplete="off"> 映像を左右反転して表示する</label>
         <div class="buttons">
           <button id="start" class="primary" type="button">カメラ開始</button>
           <button id="stop" type="button">カメラ停止</button>

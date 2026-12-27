@@ -75,7 +75,8 @@ async function transferTest() {
       ctx.fillStyle = '#555';
       ctx.fillRect(0, 0, 1280, 720);
       // カメラ撮影に近づけるため、縮小・傾き・ぼけ・コントラスト低下を加える。
-      ctx.translate(640, 360);
+      // 中央以外でも読み取れることを確認するため、左端に寄せる。
+      ctx.translate(345, 360);
       ctx.rotate(0.03);
       ctx.filter = 'blur(0.6px) contrast(0.8)';
       ctx.drawImage(document.querySelector('#qr'), -325, -325, 650, 650);
@@ -106,6 +107,12 @@ async function transferTest() {
   await rx.click('#start');
   await rx.waitForFunction(() => parseInt(document.querySelector('#count').textContent, 10) >= 5, null, { timeout: 20000 });
   if (shots) await rx.screenshot({ path: join(shots, 'receiving.png') });
+
+  // 反転表示は標準でオフ。切り替えても読み取りには影響しない
+  const transform = () => rx.evaluate(() => getComputedStyle(document.querySelector('#video')).transform);
+  assert.equal(await transform(), 'none');
+  await rx.check('#mirror');
+  assert.equal(await transform(), 'matrix(-1, 0, 0, 1, 0, 0)');
 
   // 途中でカメラを止めても受信データが残り、再開できる
   await rx.click('#stop');

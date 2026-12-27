@@ -8,9 +8,12 @@ h1 small { color: var(--muted); font-weight: normal; }
 h2 { margin: 24px 0 8px; font-size: 17px; }
 .columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; }
 .viewer { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; background: #1b1f24; border-radius: 4px; }
-/* 位置合わせしやすいよう映像を左右反転する。解析には元の映像を使う。 */
-video { width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
-#guide { position: absolute; height: 100%; aspect-ratio: 1; border: 3px solid #4cc38a; pointer-events: none; }
+.viewer::after { content: ""; position: absolute; inset: 0; border: 6px solid transparent; border-radius: 4px; pointer-events: none; }
+.viewer.detected::after { border-color: #4cc38a; }
+video { width: 100%; height: 100%; object-fit: contain; }
+/* 表示だけを反転する。解析には元の映像を使う。 */
+video.mirrored { transform: scaleX(-1); }
+.check { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 label { display: block; font-size: 13px; }
 select { width: 100%; height: 34px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: inherit; font: inherit; }
 .fields { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }

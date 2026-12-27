@@ -7,7 +7,7 @@
   const ui = {
     camera: $('camera'), scanInterval: $('scan-interval'),
     start: $('start'), stop: $('stop'), reset: $('reset'),
-    video: $('video'), guide: $('guide'),
+    video: $('video'), viewer: document.querySelector('.viewer'), mirror: $('mirror'),
     state: $('state'), message: $('message'),
     transferId: $('transfer-id'), count: $('count'), missingCount: $('missing-count'),
     progress: $('progress'), percent: $('percent'), missing: $('missing'),
@@ -23,6 +23,7 @@
   let finished = false; // 全チャンク受信後。リセットまで新しいQRを受け付けない
   let stream = null;
   let scanTimer = null;
+  let detectedTimer = null;
   let cameraSession = 0; // 開始処理中の停止・切り替えを検出するための番号
 
   const CAMERA_ERRORS = {
@@ -105,19 +106,26 @@
     }
   }
 
+  function flashDetected() {
+    ui.viewer.classList.add('detected');
+    clearTimeout(detectedTimer);
+    detectedTimer = setTimeout(() => ui.viewer.classList.remove('detected'), 400);
+  }
+
   function scanFrame() {
     const { videoWidth: width, videoHeight: height } = ui.video;
     if (ui.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !width) return;
-    // 画面のガイド枠と同じ中央の正方形だけを解析し、CPU負荷を抑える。
-    const size = Math.min(width, height);
-    if (frame.width !== size) {
-      frame.width = size;
-      frame.height = size;
+    if (frame.width !== width || frame.height !== height) {
+      frame.width = width;
+      frame.height = height;
     }
-    frameContext.drawImage(ui.video, (width - size) / 2, (height - size) / 2, size, size, 0, 0, size, size);
-    const image = frameContext.getImageData(0, 0, size, size);
-    const code = globalThis.jsQR(image.data, size, size, { inversionAttempts: 'dontInvert' });
-    if (code && code.data) handleQr(code.data);
+    frameContext.drawImage(ui.video, 0, 0);
+    const image = frameContext.getImageData(0, 0, width, height);
+    const code = globalThis.jsQR(image.data, width, height, { inversionAttempts: 'dontInvert' });
+    if (code && code.data) {
+      flashDetected();
+      handleQr(code.data);
+    }
   }
 
   function scanLoop(session) {
@@ -135,7 +143,6 @@
     if (stream) stream.getTracks().forEach((track) => track.stop());
     stream = null;
     ui.video.srcObject = null;
-    ui.guide.hidden = true;
     if (!finished) setState('停止中');
     updateButtons();
   }
@@ -190,7 +197,6 @@
       if (session !== cameraSession) return;
       await refreshCameras(track.getSettings().deviceId);
       if (session !== cameraSession) return;
-      ui.guide.hidden = false;
       setState('読み取り中', 'active');
       updateButtons();
       scanLoop(session);
@@ -238,6 +244,7 @@
   ui.stop.addEventListener('click', stopCamera);
   ui.reset.addEventListener('click', reset);
   ui.camera.addEventListener('change', () => { if (stream) startCamera(); });
+  ui.mirror.addEventListener('change', () => ui.video.classList.toggle('mirrored', ui.mirror.checked));
   ui.copy.addEventListener('click', copy);
   ui.save.addEventListener('click', save);
 
