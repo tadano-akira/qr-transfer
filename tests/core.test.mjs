@@ -136,6 +136,19 @@ test('ファイルの不正な入力・パケット・名前を処理する', as
   assert.equal(safeFileName('...'), 'received-file');
 });
 
+test('T-15 番号のまとめ指定を解釈する', () => {
+  const { parseNumbers } = QREncoder;
+  for (const [input, expected] of [
+    ['12', [12]], ['3, 7-9', [3, 7, 8, 9]], ['9 3,3、7 - 8', [3, 7, 8, 9]],
+    ['３，７－９', [3, 7, 8, 9]], ['7ー9', [7, 8, 9]], ['7〜8', [7, 8]], ['1,', [1]], ['41-42', [41, 42]],
+  ]) assert.deepEqual(parseNumbers(input, 42), expected, input);
+  for (const input of ['', ' , ', '0', '43', '40-43', '9-7', '1-', '-3', '1-2-3', 'abc', '1.5', '1-99999999999']) {
+    assert.throws(() => parseNumbers(input, 42), undefined, input);
+  }
+  const missing = [1, 3, 7, 8, 9, 42];
+  assert.deepEqual(parseNumbers(formatRanges(missing), 42), missing);
+});
+
 test('不正なパケットを拒否する', async () => {
   const base = JSON.parse((await QREncoder.createTransfer('abc', 50)).packets[0]);
   const bad = [

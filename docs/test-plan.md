@@ -20,6 +20,7 @@
 | T-12 | TXT保存 | e2e | OK |
 | T-13 | ファイル転送(名前・内容の一致) | core / e2e | OK |
 | T-14 | 番号を指定したQRの表示 | e2e | OK |
+| T-15 | 複数の番号だけを繰り返し表示 | core / e2e | OK |
 
 - core: `tests/core.test.mjs`
 - e2e: `tests/e2e.mjs`。送信画面のQRに傾き・ぼけ・コントラスト低下を加え、Chromeの仮想カメラへ入力する。

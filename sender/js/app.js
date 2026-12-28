@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const { checkSize, createTransfer, createQr, assertFits } = globalThis.QREncoder;
+  const { parseNumbers, checkSize, createTransfer, createQr, assertFits } = globalThis.QREncoder;
   const QUIET_ZONE = 4; // QR規格が求める余白(モジュール数)
   const $ = (id) => document.getElementById(id);
 
@@ -23,6 +23,7 @@
   let transfer = null;
   let ecc = 'M';
   let index = 0;
+  let selection = null; // 番号指定で繰り返すインデックスの一覧。nullなら全体を表示する
   let timer = null;
   let preparing = false;
   let dirty = true; // 入力や設定が、生成済みの転送データと異なる可能性がある
@@ -113,21 +114,32 @@
   }
 
   function move(step) {
-    index = (index + step + transfer.total) % transfer.total;
+    if (selection) {
+      const next = selection.indexOf(index) + step + selection.length;
+      index = selection[next % selection.length];
+    } else {
+      index = (index + step + transfer.total) % transfer.total;
+    }
     render();
   }
 
-  /** 指定した番号のQRを表示し、読み取れるまで止めておく。 */
-  function jump() {
-    const input = ui.jumpNumber.value.normalize('NFKC').trim(); // 全角数字も受け付ける
-    const number = /^\d+$/.test(input) ? Number(input) : 0;
-    if (number < 1 || number > transfer.total) {
-      showMessage(`1〜${transfer.total}の番号を入力してください`, true);
-    } else {
-      pause();
-      index = number - 1;
+  /** 番号が1つなら読み取れるまで止めておき、複数ならその番号だけを繰り返す。 */
+  function showSelected() {
+    try {
+      const numbers = parseNumbers(ui.jumpNumber.value, transfer.total);
+      index = numbers[0] - 1;
+      if (numbers.length === 1) {
+        selection = null;
+        pause();
+        showMessage(`${numbers[0]}番を表示しています。「再開」でここから続けます`);
+      } else {
+        selection = numbers.map((n) => n - 1);
+        play();
+        showMessage(`指定した${numbers.length}枚だけを繰り返しています。「最初から」で全体の表示に戻ります`);
+      }
       render();
-      showMessage(`${number}番を表示しています。「再開」でここから続けます`);
+    } catch (error) {
+      showMessage(error.message, true);
     }
     ui.jumpNumber.select(); // 続けて次の番号を入力できるようにする
   }
@@ -177,6 +189,7 @@
       updateDuration();
     }
     index = 0;
+    selection = null;
     render();
     play();
     showMessage(dirty ? '変更は次に「開始」を押すと反映されます' : '最後まで表示すると先頭に戻り、繰り返します');
@@ -207,14 +220,17 @@
   ui.pause.addEventListener('click', pause);
   ui.resume.addEventListener('click', play);
   ui.rewind.addEventListener('click', () => {
+    const wasSelected = selection !== null;
     index = 0;
+    selection = null;
     render();
+    if (wasSelected) showMessage('全体の表示に戻りました');
     if (timer !== null) play();
   });
   // 手動送りでは、目的のQRを表示し続けられるよう自動再生を止める。
   ui.prev.addEventListener('click', () => { pause(); move(-1); });
   ui.next.addEventListener('click', () => { pause(); move(1); });
-  ui.jump.addEventListener('submit', (event) => { event.preventDefault(); jump(); });
+  ui.jump.addEventListener('submit', (event) => { event.preventDefault(); showSelected(); });
   window.addEventListener('resize', render);
 
   updateCounts();

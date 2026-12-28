@@ -122,8 +122,31 @@ async function transferTest() {
     await page.fill('#jump-number', bad);
     await page.click('#jump-button');
     assert.match(await page.textContent('#position'), /^30 /);
-    assert.match(await page.textContent('#message'), /番号を入力/);
+    assert.match(await page.textContent('#message'), /番号/);
+    assert.ok(await page.evaluate(() => document.querySelector('#message').classList.contains('error')));
   }
+
+  // まとめ指定: 指定した番号だけを順に繰り返す
+  await page.evaluate(() => {
+    const target = document.querySelector('#position');
+    window.seen = [];
+    new MutationObserver(() => window.seen.push(parseInt(target.textContent, 10))).observe(target, { childList: true });
+  });
+  await page.fill('#interval', '300');
+  await page.fill('#jump-number', '3, 7-9');
+  await page.press('#jump-number', 'Enter');
+  await page.waitForFunction(() => window.seen.length >= 6);
+  await page.click('#pause');
+  assert.deepEqual((await page.evaluate(() => window.seen)).slice(0, 6), [3, 7, 8, 9, 3, 7]);
+  if (shots) await page.screenshot({ path: join(shots, 'sender-selected.png') });
+  await page.evaluate(() => { window.seen = []; });
+  for (const id of ['#rewind', '#next', '#next', '#next', '#next']) await page.click(id);
+  assert.deepEqual(await page.evaluate(() => window.seen), [1, 2, 3, 4, 5]); // 全体の表示に戻る
+  await page.fill('#jump-number', '3, 9');
+  await page.press('#jump-number', 'Enter');
+  await page.evaluate(() => { window.seen = []; });
+  await page.click('#prev');
+  assert.equal((await page.evaluate(() => window.seen)).at(-1) % 6, 3); // 前へも3と9だけを巡回する
   await page.click('#rewind');
 
   const total = Number((await page.textContent('#total')).replace(/,/g, ''));

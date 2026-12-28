@@ -85,5 +85,26 @@
     createQr(longest, errorCorrection);
   }
 
-  root.QREncoder = { checkSize, createTransfer, createQr, assertFits };
+  /** "3, 7-9" 形式の番号指定を、重複のない昇順の配列にする。受信側の欠落一覧と同じ形式。 */
+  function parseNumbers(input, total) {
+    const tokens = input
+      .normalize('NFKC') // 全角の数字・記号を半角にする
+      .replace(/\s*[-~〜ー‐–—−]\s*/g, '-')
+      .split(/[,、\s]+/)
+      .filter(Boolean);
+    const numbers = new Set();
+    for (const token of tokens) {
+      const match = /^(\d+)(?:-(\d+))?$/.exec(token);
+      const from = match ? Number(match[1]) : 0;
+      const to = match && match[2] !== undefined ? Number(match[2]) : from;
+      if (from < 1 || to > total || from > to) {
+        throw new Error(`「${token}」は指定できません。1〜${total}の番号を「3, 7-9」のように入力してください`);
+      }
+      for (let n = from; n <= to; n++) numbers.add(n);
+    }
+    if (numbers.size === 0) throw new Error(`1〜${total}の番号を入力してください`);
+    return [...numbers].sort((a, b) => a - b);
+  }
+
+  root.QREncoder = { parseNumbers, checkSize, createTransfer, createQr, assertFits };
 })(globalThis);
