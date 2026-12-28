@@ -13,6 +13,7 @@
     interval: $('interval'), intervalValue: $('interval-value'),
     start: $('start'), pause: $('pause'), resume: $('resume'), rewind: $('rewind'),
     prev: $('prev'), next: $('next'),
+    jump: $('jump'), jumpNumber: $('jump-number'), jumpButton: $('jump-button'),
     stage: $('stage'), canvas: $('qr'), placeholder: $('placeholder'),
     position: $('position'), progress: $('progress'), percent: $('percent'),
     transferId: $('transfer-id'), total: $('total'), size: $('size'), duration: $('duration'),
@@ -40,6 +41,8 @@
     ui.rewind.disabled = !ready;
     ui.prev.disabled = !ready;
     ui.next.disabled = !ready;
+    ui.jumpNumber.disabled = !ready;
+    ui.jumpButton.disabled = !ready;
   }
 
   function updateCounts() {
@@ -112,6 +115,21 @@
   function move(step) {
     index = (index + step + transfer.total) % transfer.total;
     render();
+  }
+
+  /** 指定した番号のQRを表示し、読み取れるまで止めておく。 */
+  function jump() {
+    const input = ui.jumpNumber.value.normalize('NFKC').trim(); // 全角数字も受け付ける
+    const number = /^\d+$/.test(input) ? Number(input) : 0;
+    if (number < 1 || number > transfer.total) {
+      showMessage(`1〜${transfer.total}の番号を入力してください`, true);
+    } else {
+      pause();
+      index = number - 1;
+      render();
+      showMessage(`${number}番を表示しています。「再開」でここから続けます`);
+    }
+    ui.jumpNumber.select(); // 続けて次の番号を入力できるようにする
   }
 
   function stopTimer() {
@@ -196,6 +214,7 @@
   // 手動送りでは、目的のQRを表示し続けられるよう自動再生を止める。
   ui.prev.addEventListener('click', () => { pause(); move(-1); });
   ui.next.addEventListener('click', () => { pause(); move(1); });
+  ui.jump.addEventListener('submit', (event) => { event.preventDefault(); jump(); });
   window.addEventListener('resize', render);
 
   updateCounts();

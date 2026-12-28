@@ -109,7 +109,22 @@ async function transferTest() {
   await page.click('#rewind');
   assert.match(await page.textContent('#position'), /^1 /);
   await page.click('#pause');
+
+  // 番号指定: 全角数字も受け付け、表示したまま止まる。範囲外では表示を変えない
+  await page.click('#resume');
+  await page.fill('#jump-number', '３０');
+  await page.press('#jump-number', 'Enter');
+  assert.match(await page.textContent('#position'), /^30 /);
+  await page.waitForTimeout(1200);
+  assert.match(await page.textContent('#position'), /^30 /);
   if (shots) await page.screenshot({ path: join(shots, 'sender.png') });
+  for (const bad of ['0', '9999', 'abc', '']) {
+    await page.fill('#jump-number', bad);
+    await page.click('#jump-button');
+    assert.match(await page.textContent('#position'), /^30 /);
+    assert.match(await page.textContent('#message'), /番号を入力/);
+  }
+  await page.click('#rewind');
 
   const total = Number((await page.textContent('#total')).replace(/,/g, ''));
   const video = await recordVideo(page, total, 'text');
@@ -167,10 +182,10 @@ async function fileTransferTest() {
   await page.waitForSelector('#qr:not([hidden])');
   await page.click('#pause');
   await page.click('#rewind');
-  assert.equal(await page.textContent('#total'), '12');
-  assert.equal(await page.textContent('#duration'), '約12秒');
+  assert.equal(await page.textContent('#total'), '6');
+  assert.equal(await page.textContent('#duration'), '約6秒');
   if (shots) await page.screenshot({ path: join(shots, 'sender-file.png') });
-  const video = await recordVideo(page, 12, 'file');
+  const video = await recordVideo(page, 6, 'file');
   await senderBrowser.close();
 
   const { browser, rx } = await openReceiver(video, problems);

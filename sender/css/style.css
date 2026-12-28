@@ -18,6 +18,9 @@ input[type="range"] { width: 100%; }
 input[type="file"] { width: 100%; margin-top: 4px; font: inherit; }
 .muted { margin: 4px 0 12px; color: var(--muted); font-size: 13px; }
 .buttons { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
+.jump { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin-top: 12px; }
+.jump label { grid-column: 1 / -1; }
+.jump input { min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; font: inherit; }
 button { padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
 button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
 button:disabled { opacity: .45; cursor: default; }

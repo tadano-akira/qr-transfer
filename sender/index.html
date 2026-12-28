@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>QR Transfer - 送信</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/style.css?v=0.2.0">
+  <link rel="stylesheet" href="css/style.css?v=0.3.0">
 </head>
 <body>
   <main>
@@ -31,7 +31,7 @@
 
       <div class="fields">
         <label>チャンクサイズ(バイト)
-          <input id="chunk-size" type="number" min="50" max="1500" step="50" value="500" autocomplete="off">
+          <input id="chunk-size" type="number" min="50" max="1500" step="50" value="1000" autocomplete="off">
         </label>
         <label>誤り訂正レベル
           <select id="ecc" autocomplete="off">
@@ -54,6 +54,11 @@
         <button id="prev" type="button">前へ</button>
         <button id="next" type="button">次へ</button>
       </div>
+      <form id="jump" class="jump">
+        <label for="jump-number">番号を指定して表示</label>
+        <input id="jump-number" type="text" inputmode="numeric" placeholder="例: 12" autocomplete="off">
+        <button id="jump-button" type="submit">表示</button>
+      </form>
       <p id="message" role="status"></p>
 
       <dl>
@@ -76,9 +81,9 @@
       </div>
     </section>
   </main>
-  <script src="js/lib/qrcode-generator.js?v=0.2.0"></script>
-  <script src="js/packet.js?v=0.2.0"></script>
-  <script src="js/encoder.js?v=0.2.0"></script>
-  <script src="js/app.js?v=0.2.0"></script>
+  <script src="js/lib/qrcode-generator.js?v=0.3.0"></script>
+  <script src="js/packet.js?v=0.3.0"></script>
+  <script src="js/encoder.js?v=0.3.0"></script>
+  <script src="js/app.js?v=0.3.0"></script>
 </body>
 </html>

@@ -23,7 +23,7 @@
   const frameContext = frame.getContext('2d', { willReadFrequently: true });
 
   // 読み込み後にネットワークを切断しても使えるよう、最初に1度だけ起動する。
-  const scanner = new Worker('js/scanner.js?v=0.2.0');
+  const scanner = new Worker('js/scanner.js?v=0.3.0');
   let scannerReady = false;
   let scanId = 0;
   let onScanned = null;
